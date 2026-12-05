@@ -170,7 +170,10 @@ defmodule Salsa20 do
     do: crypt_bytes(restm, {k, v, n, restb}, [<<bxor(m, b)>> | acc])
 
   defp block(k, v, n) do
-    c = n |> :binary.encode_unsigned() |> pad(8) |> binary_part(0, 8)
+    # The block counter occupies words 8 and 9 of the 64-byte input as a
+    # little-endian 64-bit integer. Larger counters truncate to their low
+    # 64 bits, wrapping the stream as the spec's 2^70-byte limit requires.
+    c = <<n::64-little>>
     k |> expand(v <> c) |> s20_hash
   end
 end

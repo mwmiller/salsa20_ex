@@ -1,4 +1,3 @@
-ExUnit.configure(exclude: :hardcore)
 ExUnit.start()
 
 defmodule VectorHelper do
