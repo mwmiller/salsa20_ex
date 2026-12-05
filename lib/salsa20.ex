@@ -12,6 +12,14 @@ defmodule Salsa20 do
   defp rotl(x, r), do: rem(x <<< r ||| x >>> (32 - r), 0x100000000)
   defp sum(x, y), do: rem(x + y, 0x100000000)
 
+  # A block counter is a non-negative integer below 2^64: the spec allows
+  # one nonce to cover 2^70 bytes, which is 2^64 blocks, and past that the
+  # keystream repeats, so refuse rather than wrap. The state may also hold
+  # 2^64 itself — the counter left behind after generating the last block
+  # — but no further block can be generated from it.
+  defguardp is_block_counter(n) when is_integer(n) and n >= 0 and n < 1 <<< 64
+  defguardp is_counter_state(n) when is_integer(n) and n >= 0 and n <= 1 <<< 64
+
   @typedoc """
   The shared encryption key.
 
@@ -144,12 +152,13 @@ defmodule Salsa20 do
   The crypt function suitable for a complete message.
 
   This is a convenience wrapper when the full message is ready for processing.
+  The message may be a binary or iodata.
 
   The operations are symmetric, so if `crypt(m,k,v) = c`, then `crypt(c,k,v) = m`
   """
 
-  @spec crypt(binary, key, nonce, non_neg_integer) :: binary
-  def crypt(m, k, v, b \\ 0) do
+  @spec crypt(iodata, key, nonce, non_neg_integer) :: binary
+  def crypt(m, k, v, b \\ 0) when is_block_counter(b) do
     {s, _p} = crypt_bytes(m, {k, v, b, ""}, [])
     s
   end
@@ -162,17 +171,21 @@ defmodule Salsa20 do
   Any previous emitted binary can be included in the `acc`, if desired.
   """
 
-  @spec crypt_bytes(binary, salsa_parameters, [binary]) :: {binary, salsa_parameters}
+  @spec crypt_bytes(iodata, salsa_parameters, [binary]) :: {binary, salsa_parameters}
+  def crypt_bytes(m, p, acc) when is_list(m), do: crypt_bytes(IO.iodata_to_binary(m), p, acc)
   def crypt_bytes(<<>>, p, acc), do: {acc |> Enum.reverse() |> Enum.join(), p}
-  def crypt_bytes(m, {k, v, n, <<>>}, acc), do: crypt_bytes(m, {k, v, n + 1, block(k, v, n)}, acc)
 
-  def crypt_bytes(<<m, restm::binary>>, {k, v, n, <<b, restb::binary>>}, acc),
-    do: crypt_bytes(restm, {k, v, n, restb}, [<<bxor(m, b)>> | acc])
+  def crypt_bytes(m, {k, v, n, <<>>}, acc) when is_block_counter(n),
+    do: crypt_bytes(m, {k, v, n + 1, block(k, v, n)}, acc)
 
-  defp block(k, v, n) do
+  def crypt_bytes(<<m, restm::binary>>, {k, v, n, <<b, restb::binary>>}, acc)
+      when is_counter_state(n),
+      do: crypt_bytes(restm, {k, v, n, restb}, [<<bxor(m, b)>> | acc])
+
+  defp block(k, v, n) when is_block_counter(n) do
     # The block counter occupies words 8 and 9 of the 64-byte input as a
-    # little-endian 64-bit integer. Larger counters truncate to their low
-    # 64 bits, wrapping the stream as the spec's 2^70-byte limit requires.
+    # little-endian 64-bit integer. The guard above keeps it in range, so
+    # no truncation happens here.
     c = <<n::64-little>>
     k |> expand(v <> c) |> s20_hash
   end

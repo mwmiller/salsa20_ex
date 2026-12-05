@@ -26,7 +26,9 @@ Salsa20.crypt(c, k, v)   # => "attack at dawn"
 
 `crypt` is symmetric: running it over the ciphertext returns the plaintext.
 The optional fourth argument is the block number to start from, which is how
-you seek within a stream; it defaults to 0.
+you seek within a stream; it defaults to 0. It must be a non-negative
+integer below 2^64 — one nonce covers 2^70 bytes, and past that the
+keystream would repeat.
 
 For data arriving in pieces, carry the session state between calls:
 
@@ -49,9 +51,10 @@ subkey = Salsa20.hash(k, :crypto.strong_rand_bytes(16))
 
 - Key: 16 or 32 bytes. Prefer 32.
 - Nonce: 8 bytes for `crypt`/`crypt_bytes`, 16 for `hash`.
-- Message: a binary, not iodata.
+- Message: a binary or iodata.
 
-Anything else raises `FunctionClauseError`.
+Anything else raises `FunctionClauseError`. Malformed iodata — a list
+containing something that isn't a byte or binary — raises `ArgumentError`.
 
 ## What this is not
 
